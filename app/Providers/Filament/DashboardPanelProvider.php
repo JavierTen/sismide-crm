@@ -72,6 +72,12 @@ class DashboardPanelProvider extends PanelProvider
                     ? Blade::render('@livewire(\'year-switcher\')')
                     : '',
             )
+            // Campos de texto con sugerencias (datalist): sin la flecha que pone el navegador;
+            // las sugerencias siguen saliendo al hacer clic o al escribir.
+            ->renderHook(
+                PanelsRenderHook::STYLES_AFTER,
+                fn (): string => '<style>input[list]::-webkit-calendar-picker-indicator{display:none !important;}</style>',
+            )
             // Aviso con el avance de "Descargar Evidencias".
             ->renderHook(
                 PanelsRenderHook::BODY_END,

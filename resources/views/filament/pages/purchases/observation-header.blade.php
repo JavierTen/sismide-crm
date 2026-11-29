@@ -2,9 +2,9 @@
     use App\Filament\Purchases\PurchaseBadges;
     use App\Support\Purchases\Money;
 
-    /** @var \App\Models\PurchaseItem $item  @var \Illuminate\Support\Collection $previous */
+    /** @var \App\Models\PurchaseItem $item  @var \Illuminate\Support\Collection<int, \App\Models\PurchaseItemObservation> $observations */
+    $initialsOf = fn (?string $name) => collect(explode(' ', (string) $name))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('') ?: '—';
     $manager  = $item->entrepreneur?->manager;
-    $initials = collect(explode(' ', (string) $manager?->name))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('');
     $soft     = 'rgba(var(--gray-400),0.08)';
     $border   = 'rgba(var(--gray-400),0.28)';
 @endphp
@@ -29,7 +29,7 @@
     {{-- El gestor --}}
     <div style="display:flex;align-items:center;gap:.75rem;">
         <div aria-hidden="true" style="width:2.5rem;height:2.5rem;border-radius:9999px;background:rgba(var(--primary-500),0.15);color:rgb(var(--primary-600));display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.9rem;flex:none;">
-            {{ $initials ?: '—' }}
+            {{ $initialsOf($manager?->name) }}
         </div>
         <div>
             <div style="font-weight:600;">{{ $manager?->name ?? 'Sin gestor asignado' }}</div>
@@ -37,29 +37,12 @@
         </div>
     </div>
 
-    {{-- Observación actual --}}
-    @if ($item->manager_notes)
-        <div style="border-left:3px solid rgb(var(--primary-500));background:rgba(var(--primary-500),0.07);border-radius:.5rem;padding:.75rem .9rem;">
-            <div style="font-size:.75rem;font-weight:600;opacity:.7;margin-bottom:.3rem;">Observación actual</div>
-            <div style="white-space:pre-line;">{{ $item->manager_notes }}</div>
-            <div style="font-size:.75rem;opacity:.65;margin-top:.45rem;">
-                {{ $item->managerNotesBy?->name ?? '—' }} · {{ $item->manager_notes_at?->format('d/m/Y h:i a') }}
-            </div>
-        </div>
-    @endif
-
-    {{-- Observaciones anteriores (del historial del ítem) --}}
-    @if ($previous->isNotEmpty())
-        <details style="font-size:.85rem;">
-            <summary style="cursor:pointer;font-weight:600;opacity:.8;">Observaciones anteriores ({{ $previous->count() }})</summary>
-            <ul style="list-style:none;margin:.6rem 0 0;padding:0;display:flex;flex-direction:column;gap:.5rem;">
-                @foreach ($previous as $p)
-                    <li style="border:1px solid {{ $border }};border-radius:.5rem;padding:.55rem .75rem;">
-                        <div style="white-space:pre-line;">{{ $p['text'] }}</div>
-                        <div style="font-size:.75rem;opacity:.65;margin-top:.25rem;">{{ $p['user'] }} · {{ $p['date'] }}</div>
-                    </li>
-                @endforeach
-            </ul>
-        </details>
-    @endif
+    {{-- Hilo de observaciones, de la más reciente a la más antigua --}}
+    @include('filament.pages.purchases.thread', [
+        'entries'  => $observations,
+        'title'    => 'Observaciones',
+        'singular' => 'observación',
+        'plural'   => 'observaciones',
+        'empty'    => 'Aún no hay observaciones sobre este ítem.',
+    ])
 </div>

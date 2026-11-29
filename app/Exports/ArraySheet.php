@@ -23,12 +23,14 @@ class ArraySheet implements FromArray, WithEvents, WithHeadings, WithStrictNullC
      * @param  array<int, string>  $headings
      * @param  array<int, array<int, mixed>>  $rows
      * @param  array<int, int>  $moneyColumns  columnas (desde 1) con formato de pesos
+     * @param  array<int, int>  $wrapColumns  columnas (desde 1) de texto largo o de varias líneas: ancho fijo y texto ajustado
      */
     public function __construct(
         private readonly string $title,
         private readonly array $headings,
         private readonly array $rows,
         private readonly array $moneyColumns = [],
+        private readonly array $wrapColumns = [],
     ) {
     }
 
@@ -67,6 +69,14 @@ class ArraySheet implements FromArray, WithEvents, WithHeadings, WithStrictNullC
                 }
 
                 for ($i = 1; $i <= count($this->headings); $i++) {
+                    if (in_array($i, $this->wrapColumns, true)) {
+                        $letter = Coordinate::stringFromColumnIndex($i);
+                        $sheet->getColumnDimensionByColumn($i)->setWidth(70);
+                        $sheet->getStyle("{$letter}2:{$letter}{$lastRow}")->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
+
+                        continue;
+                    }
+
                     $sheet->getColumnDimensionByColumn($i)->setAutoSize(true);
                 }
 

@@ -7,6 +7,9 @@ use App\Filament\Pages\Purchases\Concerns\SelectsPurchaseEntrepreneur;
 use App\Filament\Purchases\PurchaseBadges;
 use App\Filament\Purchases\PurchaseForms;
 use App\Filament\Resources\PurchaseItemResource;
+use App\Models\Entrepreneur;
+use App\Models\PurchaseCase;
+use App\Models\PurchaseCatalog;
 use App\Models\PurchaseItem;
 use App\Support\ExportLogger;
 use App\Support\Purchases\Money;
@@ -48,6 +51,12 @@ class PurchaseControl extends Page implements HasTable
         return auth()->user()?->can('listPurchaseControl') ?? false;
     }
 
+    /** Sin emprendimiento en la URL se muestra el listado de emprendedores, como en la Matriz. */
+    protected function selectsFirstEntrepreneurByDefault(): bool
+    {
+        return false;
+    }
+
     public function getBreadcrumbs(): array
     {
         return [
@@ -60,9 +69,7 @@ class PurchaseControl extends Page implements HasTable
     public function openEntrepreneur(int $entrepreneurId): void
     {
         if (array_key_exists($entrepreneurId, $this->entrepreneurOptions())) {
-            $this->entrepreneurId = $entrepreneurId;
-            $this->tab = 'control';
-            $this->resetTable();
+            $this->redirect(static::getUrl(['emprendedor' => $entrepreneurId]));
         }
     }
 
@@ -74,6 +81,13 @@ class PurchaseControl extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('back')
+                ->label('Volver al listado')
+                ->icon('heroicon-o-arrow-left')
+                ->color('gray')
+                ->url(static::getUrl())
+                ->visible(fn () => $this->tab === 'control' && (bool) $this->entrepreneurId),
+
             Action::make('export')
                 ->label('Exportar Excel')
                 ->icon('heroicon-o-arrow-down-tray')
@@ -95,6 +109,77 @@ class PurchaseControl extends Page implements HasTable
 
     public function table(Table $table): Table
     {
+        return $this->entrepreneurId ? $this->itemsTable($table) : $this->entrepreneursTable($table);
+    }
+
+    /** "Exportar Excel", con el mismo estilo de los demás listados. */
+    private function exportAction(): Tables\Actions\Action
+    {
+        return Tables\Actions\Action::make('export')
+            ->label('Exportar Excel')
+            ->icon('heroicon-o-arrow-down-tray')
+            ->color('success')
+            ->action(fn () => $this->export());
+    }
+
+    /**
+     * Listado: una fila por emprendedor habilitado con el avance de sus compras
+     * (comprados, casos abiertos, entregas vencidas). Al abrir uno se ve su seguimiento.
+     */
+    private function entrepreneursTable(Table $table): Table
+    {
+        $summary = fn (Entrepreneur $record) => PurchaseSummary::forEntrepreneur(PurchaseEntrepreneurs::budget($record), $record->purchaseItems);
+        $openCases = fn (Entrepreneur $record) => $record->purchaseItems->sum(fn (PurchaseItem $i) => $i->cases->where('status', PurchaseCase::OPEN)->count());
+        $overdue   = fn (Entrepreneur $record) => $record->purchaseItems->filter(fn (PurchaseItem $i) => $i->isDeliveryOverdue())->count();
+
+        return $table
+            ->query(fn () => PurchaseEntrepreneurs::query()->with(['purchaseItems.status', 'purchaseItems.deliveryStatus', 'purchaseItems.cases']))
+            ->defaultSort('full_name')
+            ->recordUrl(fn (Entrepreneur $record) => static::getUrl(['emprendedor' => $record->id]))
+            ->emptyStateHeading('No hay emprendedores habilitados para compras')
+            ->emptyStateDescription('Se habilitan en el Consolidado de Evaluaciones con el botón del carrito.')
+            ->headerActions([$this->exportAction()])
+            ->columns([
+                Tables\Columns\TextColumn::make('full_name')->label('Emprendedor')->searchable()->sortable()->wrap(),
+                Tables\Columns\TextColumn::make('business.business_name')->label('Emprendimiento')->searchable()->sortable()->wrap(),
+                Tables\Columns\TextColumn::make('city.name')->label('Municipio')->sortable(),
+                Tables\Columns\TextColumn::make('manager.name')->label('Gestor')->placeholder('Sin gestor'),
+                Tables\Columns\TextColumn::make('items')->label('Ítems')->alignCenter()
+                    ->state(fn (Entrepreneur $record) => $record->purchaseItems->count()),
+                Tables\Columns\TextColumn::make('purchased')->label('Comprados')->alignCenter()
+                    ->state(fn (Entrepreneur $record) => $record->purchaseItems->filter(fn (PurchaseItem $i) => $i->hasStatus(PurchaseCatalog::STATUS_PURCHASED))->count()),
+                Tables\Columns\TextColumn::make('open_cases')->label('Casos abiertos')->alignCenter()
+                    ->state($openCases)
+                    ->color(fn (Entrepreneur $record) => $openCases($record) > 0 ? 'warning' : null),
+                Tables\Columns\TextColumn::make('overdue')->label('Entregas vencidas')->alignCenter()
+                    ->state($overdue)
+                    ->color(fn (Entrepreneur $record) => $overdue($record) > 0 ? 'danger' : null)
+                    ->tooltip(fn (Entrepreneur $record) => $overdue($record) > 0 ? 'Ítems con fecha de entrega negociada ya pasada' : null),
+                Tables\Columns\TextColumn::make('total')->label('Total compra (O.C)')
+                    ->state(fn (Entrepreneur $record) => $summary($record)['total'])->formatStateUsing(fn ($state) => Money::format($state)),
+                Tables\Columns\TextColumn::make('advance')->label('Avance')
+                    ->state(fn (Entrepreneur $record) => $summary($record)['advance'])
+                    ->formatStateUsing(fn ($state) => Money::percent((float) $state)),
+                Tables\Columns\TextColumn::make('condition')->label('Condición')->badge()
+                    ->state(fn (Entrepreneur $record) => $summary($record)['condition'])
+                    ->color(fn ($state) => $state === 'Cerrado' ? 'success' : 'warning'),
+            ])
+            ->filters([
+                Tables\Filters\SelectFilter::make('city_id')->label('Municipio')->relationship('city', 'name')->preload(),
+                Tables\Filters\SelectFilter::make('manager_id')->label('Gestor')->relationship('manager', 'name')->preload(),
+            ])
+            ->actions([
+                Tables\Actions\Action::make('open')
+                    ->label('')
+                    ->icon('heroicon-o-pencil-square')
+                    ->tooltip('Ver seguimiento')
+                    ->url(fn (Entrepreneur $record) => static::getUrl(['emprendedor' => $record->id])),
+            ]);
+    }
+
+    /** Detalle: el control de los ítems del emprendedor escogido. */
+    private function itemsTable(Table $table): Table
+    {
         $user = auth()->user();
         // Los datos del emprendedor son los mismos en todas las filas: se leen una vez.
         $profile = null;
@@ -114,13 +199,7 @@ class PurchaseControl extends Page implements HasTable
             ->defaultSort('id')
             ->paginated(false)
             ->emptyStateHeading('Este emprendedor aún no tiene ítems en la Matriz de adquisición')
-            ->headerActions([
-                Tables\Actions\Action::make('export')
-                    ->label('Exportar Excel')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('success')
-                    ->action(fn () => $this->export()),
-            ])
+            ->headerActions([$this->exportAction()])
             ->columns([
                 Tables\Columns\TextColumn::make('id')->label('Ítem'),
                 Tables\Columns\TextColumn::make('business')->label('Nombre del emprendimiento')->state(fn () => $p('business')),

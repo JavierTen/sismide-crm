@@ -7,8 +7,10 @@ use App\Models\PurchaseCase;
 use App\Models\PurchaseCatalog;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseItemHistory;
+use App\Models\PurchaseItemObservation;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
+use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -96,22 +98,45 @@ class PurchaseItems
         return $isOther ? (trim((string) ($data['unit_other'] ?? '')) ?: null) : null;
     }
 
-    /** Observación del gestor: firmada por quien la escribe, con fecha (RN-20). */
-    public static function saveObservation(PurchaseItem $item, ?string $text): void
+    /**
+     * Quién puede escribir la observación de un ítem (decisión del 2026-11-29):
+     * con writeAnyPurchaseObservation, en cualquier emprendedor; con
+     * writePurchaseObservation, solo si es el gestor del emprendedor.
+     */
+    public static function canWriteObservation(PurchaseItem $item, ?User $user = null): bool
     {
-        $text = trim((string) $text);
+        $user ??= auth()->user();
 
-        if ($text === trim((string) $item->manager_notes)) {
-            return;
+        if (! $user) {
+            return false;
         }
 
-        $item->update([
-            'manager_notes'       => $text !== '' ? $text : null,
-            'manager_notes_by_id' => auth()->id(),
-            'manager_notes_at'    => now(),
-        ]);
+        return $user->can('writeAnyPurchaseObservation')
+            || ($user->can('writePurchaseObservation') && $item->entrepreneur?->manager_id === $user->id);
+    }
 
-        static::log($item, 'Observación del gestor (' . (auth()->user()?->name ?? 'sistema') . '): ' . ($text !== '' ? $text : 'borrada'));
+    /**
+     * Agrega una observación del gestor al hilo del ítem, firmada por quien la
+     * escribe y con fecha (RN-20). El ítem guarda la última, que es la que ven el
+     * Control General y el Excel.
+     */
+    public static function addObservation(PurchaseItem $item, string $text): PurchaseItemObservation
+    {
+        $text = trim($text);
+
+        return DB::transaction(function () use ($item, $text) {
+            $observation = $item->observations()->create(['body' => $text, 'user_id' => auth()->id()]);
+
+            $item->update([
+                'manager_notes'       => $text,
+                'manager_notes_by_id' => auth()->id(),
+                'manager_notes_at'    => $observation->created_at,
+            ]);
+
+            static::log($item, 'Observación del gestor (' . (auth()->user()?->name ?? 'sistema') . '): ' . $text);
+
+            return $observation;
+        });
     }
 
     public static function delete(PurchaseItem $item): void
@@ -234,7 +259,12 @@ class PurchaseItems
 
     // ── Casos ──────────────────────────────────────────────────────────────
 
-    /** @param  array<string, mixed>  $data */
+    /**
+     * Guarda el caso. `new_communication` se agrega al historial de
+     * comunicaciones del caso con autor y fecha; las anteriores no cambian.
+     *
+     * @param  array<string, mixed>  $data
+     */
     public static function saveCase(?PurchaseCase $case, array $data): PurchaseCase
     {
         return DB::transaction(function () use ($case, $data) {
@@ -248,20 +278,30 @@ class PurchaseItems
                 'buyer_id'         => filled($data['buyer_id'] ?? null) ? (int) $data['buyer_id'] : null,
                 'request'          => $data['request'] ?? null,
                 'solution'         => $data['solution'] ?? null,
-                'communications'   => $data['communications'] ?? null,
                 'budget_note'      => $data['budget_note'] ?? null,
                 'opened_at'        => $data['opened_at'],
                 'closed_at'        => $data['closed_at'] ?? null ?: null,
                 'status'           => $data['status'] ?? PurchaseCase::OPEN,
             ]);
+            $changed = $isNew || $case->isDirty();
             $case->save();
 
             $item = PurchaseItem::withTrashed()->find($case->purchase_item_id);
-            $text = $isNew
-                ? "Caso N° {$case->number} agregado"
-                : "Caso N° {$case->number} editado" . ($wasStatus !== $case->status ? ' (' . mb_strtolower($case->status_label) . ')' : '');
 
-            static::log($item, $text, $case->number);
+            if ($changed) {
+                $text = $isNew
+                    ? "Caso N° {$case->number} agregado"
+                    : "Caso N° {$case->number} editado" . ($wasStatus !== $case->status ? ' (' . mb_strtolower($case->status_label) . ')' : '');
+
+                static::log($item, $text, $case->number);
+            }
+
+            $communication = trim((string) ($data['new_communication'] ?? ''));
+
+            if ($communication !== '') {
+                $case->communications()->create(['body' => $communication, 'user_id' => auth()->id()]);
+                static::log($item, "Comunicación en el caso N° {$case->number} (" . (auth()->user()?->name ?? 'sistema') . '): ' . $communication, $case->number);
+            }
 
             return $case;
         });

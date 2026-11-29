@@ -115,6 +115,12 @@ class PurchaseItem extends Model
         return $this->hasMany(PurchaseItemHistory::class)->latest('created_at')->latest('id');
     }
 
+    /** Hilo de observaciones del gestor, de la más reciente a la más antigua. */
+    public function observations(): HasMany
+    {
+        return $this->hasMany(PurchaseItemObservation::class)->latest('created_at')->latest('id');
+    }
+
     // ── Cálculos ───────────────────────────────────────────────────────────
 
     /** Presupuesto por ítem = (Cant × Valor unitario) + Transporte (RN-03). */

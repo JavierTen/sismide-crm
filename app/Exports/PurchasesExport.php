@@ -30,7 +30,7 @@ class PurchasesExport implements WithMultipleSheets
         $this->entrepreneurs = PurchaseEntrepreneurs::all()->load([
             'purchaseItems' => fn ($q) => $q->orderBy('id'),
             'purchaseItems.unit', 'purchaseItems.status', 'purchaseItems.deliveryStatus', 'purchaseItems.buyer',
-            'purchaseItems.supplier', 'purchaseItems.purchaseOrder', 'purchaseItems.cases.buyer',
+            'purchaseItems.supplier', 'purchaseItems.purchaseOrder', 'purchaseItems.cases.buyer', 'purchaseItems.cases.communications.user',
         ]);
     }
 
@@ -116,12 +116,13 @@ class PurchasesExport implements WithMultipleSheets
                 foreach ($i->cases as $c) {
                     /** @var PurchaseCase $c */
                     $rows[] = [$c->number, $p['name'], $p['business'], $p['city'], "{$i->id} · {$i->specification}", $c->request,
-                        $c->buyer?->name, $c->solution, $c->communications, $c->budget_note, $c->opened_at?->format('d/m/Y'),
+                        $c->buyer?->name, $c->solution, $c->communications->map->asLine()->implode("\n"), $c->budget_note, $c->opened_at?->format('d/m/Y'),
                         $c->closed_at?->format('d/m/Y'), $c->status_label, $i->solped, $i->purchaseOrder?->number, $i->migo, $i->status?->name];
                 }
             }
         }
 
-        return new ArraySheet('Casos', $headings, $rows);
+        // La columna 9 (comunicaciones) es el historial, una línea por comunicación.
+        return new ArraySheet('Casos', $headings, $rows, [], [9]);
     }
 }

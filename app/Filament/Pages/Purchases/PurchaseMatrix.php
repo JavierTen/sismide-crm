@@ -140,7 +140,7 @@ class PurchaseMatrix extends Page implements HasTable
                 Tables\Columns\TextColumn::make('full_name')->label('Emprendedor')->searchable()->sortable()->wrap(),
                 Tables\Columns\TextColumn::make('business.business_name')->label('Emprendimiento')->searchable()->sortable()->wrap(),
                 Tables\Columns\TextColumn::make('city.name')->label('Municipio')->sortable(),
-                Tables\Columns\TextColumn::make('manager.name')->label('Gestor')->color('primary')->placeholder('Sin gestor'),
+                Tables\Columns\TextColumn::make('manager.name')->label('Gestor')->placeholder('Sin gestor'),
                 Tables\Columns\TextColumn::make('authorized')->label('Presupuesto autorizado')
                     ->state(fn (Entrepreneur $record) => PurchaseEntrepreneurs::budget($record) ?: null)
                     ->formatStateUsing($money)->placeholder('Sin configurar')
@@ -185,8 +185,41 @@ class PurchaseMatrix extends Page implements HasTable
                     ->icon('heroicon-o-pencil-square')
                     ->tooltip('Gestionar ítems')
                     ->url(fn (Entrepreneur $record) => static::entrepreneurUrl($record->id))
-                    ->visible(fn () => auth()->user()->canAny(['createPurchaseItem', 'editPurchaseItem', 'deletePurchaseItem', 'writePurchaseObservation'])),
+                    ->visible(fn () => auth()->user()->canAny(['createPurchaseItem', 'editPurchaseItem', 'deletePurchaseItem', 'writePurchaseObservation', 'writeAnyPurchaseObservation'])),
             ]);
+    }
+
+    /** El ícono abre el hilo si hay observaciones o si el usuario puede escribir una. */
+    private function opensObservations(PurchaseItem $record): bool
+    {
+        return $record->observations_count > 0 || PurchaseItems::canWriteObservation($record);
+    }
+
+    /**
+     * Hilo de observaciones del gestor. Cada vez se agrega una observación nueva; solo escribe
+     * el gestor del emprendedor (o quien pueda en cualquiera) y los demás ven el hilo.
+     */
+    private function observationAction(): Tables\Actions\Action
+    {
+        return Tables\Actions\Action::make('observation')
+            ->modalHeading('Observaciones del gestor')
+            ->modalDescription(fn (PurchaseItem $record) => $record->entrepreneur?->business?->business_name)
+            ->modalIcon('heroicon-o-chat-bubble-left-ellipsis')
+            ->modalIconColor('primary')
+            // Encabezado y pie fijos: así el contenido usa todo el ancho y no queda corrido por el ícono.
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->modalWidth('2xl')
+            ->form(fn (PurchaseItem $record) => PurchaseForms::observation($record, PurchaseItems::canWriteObservation($record)))
+            ->modalSubmitActionLabel('Agregar observación')
+            ->modalSubmitAction(fn ($action, PurchaseItem $record) => PurchaseItems::canWriteObservation($record) ? $action->icon('heroicon-o-plus') : false)
+            ->modalCancelActionLabel(fn (PurchaseItem $record) => PurchaseItems::canWriteObservation($record) ? 'Cancelar' : 'Cerrar')
+            ->action(function (PurchaseItem $record, array $data) {
+                abort_unless(PurchaseItems::canWriteObservation($record), 403);
+                PurchaseItems::addObservation($record, $data['body']);
+            })
+            ->successNotificationTitle('Observación agregada')
+            ->visible(fn (PurchaseItem $record) => $this->opensObservations($record));
     }
 
     /** Detalle: los ítems del emprendedor escogido. */
@@ -197,7 +230,8 @@ class PurchaseMatrix extends Page implements HasTable
         return $table
             ->query(fn () => PurchaseItem::query()
                 ->where('entrepreneur_id', $this->entrepreneurId ?? 0)
-                ->with(['unit', 'status', 'cases']))
+                ->with(['unit', 'status', 'cases', 'entrepreneur'])
+                ->withCount('observations'))
             ->heading('Ítems del emprendedor')
             ->defaultSort('id')
             ->paginated(false)
@@ -205,6 +239,18 @@ class PurchaseMatrix extends Page implements HasTable
             ->emptyStateDescription('Usa "Agregar ítem" para registrar el primero.')
             ->headerActions([$this->exportAction()])
             ->columns([
+                // Primera columna: clic en el ícono abre el hilo de observaciones del ítem.
+                Tables\Columns\IconColumn::make('observations_count')->label('Observaciones')
+                    ->icon(fn (PurchaseItem $record) => match (true) {
+                        $record->observations_count > 0                => 'heroicon-o-chat-bubble-left-ellipsis',
+                        PurchaseItems::canWriteObservation($record)    => 'heroicon-o-chat-bubble-left',
+                        default                                        => 'heroicon-o-minus',
+                    })
+                    ->color(fn (PurchaseItem $record) => $record->observations_count > 0 ? 'primary' : 'gray')
+                    ->action($this->observationAction())
+                    ->tooltip(fn (PurchaseItem $record) => $this->opensObservations($record) ? 'Ver observaciones' : null)
+                    ->disabledClick(fn (PurchaseItem $record) => ! $this->opensObservations($record))
+                    ->alignCenter(),
                 Tables\Columns\TextColumn::make('id')->label('Ítem'),
                 Tables\Columns\TextColumn::make('specification')->label('Especificaciones técnicas de la compra')->wrap()->limit(140),
                 Tables\Columns\TextColumn::make('unit_label')->label('Uni. de medida')->state(fn (PurchaseItem $record) => $record->unit_label),
@@ -216,41 +262,8 @@ class PurchaseMatrix extends Page implements HasTable
                     ->state(fn (PurchaseItem $record) => $record->budget)
                     ->formatStateUsing(fn ($state) => Money::format($state))
                     ->weight('bold'),
-                Tables\Columns\IconColumn::make('manager_notes')->label('Observación')
-                    ->state(fn (PurchaseItem $record) => filled($record->manager_notes))
-                    ->boolean()
-                    ->trueIcon('heroicon-o-chat-bubble-left-ellipsis')
-                    ->falseIcon('heroicon-o-minus')
-                    ->trueColor('primary')
-                    ->falseColor('gray')
-                    ->alignCenter(),
             ])
             ->actions([
-                Tables\Actions\Action::make('observation')
-                    ->label('')
-                    ->icon('heroicon-o-chat-bubble-left-ellipsis')
-                    ->tooltip(fn (PurchaseItem $record) => $record->manager_notes ? 'Ver observación del gestor' : '+ Observación del gestor')
-                    ->color(fn (PurchaseItem $record) => $record->manager_notes ? 'primary' : 'gray')
-                    ->modalHeading('Observación del gestor')
-                    ->modalDescription(fn (PurchaseItem $record) => $record->entrepreneur?->business?->business_name)
-                    ->modalIcon('heroicon-o-chat-bubble-left-ellipsis')
-                    ->modalIconColor('primary')
-                    // Encabezado y pie fijos: así el contenido usa todo el ancho y no queda corrido por el ícono.
-                    ->stickyModalHeader()
-                    ->stickyModalFooter()
-                    ->modalWidth('2xl')
-                    ->fillForm(fn (PurchaseItem $record) => ['manager_notes' => $record->manager_notes])
-                    ->form(fn (PurchaseItem $record) => PurchaseForms::observation($record, $user->can('writePurchaseObservation')))
-                    ->modalSubmitActionLabel('Guardar observación')
-                    ->modalSubmitAction(fn ($action) => $user->can('writePurchaseObservation') ? $action->icon('heroicon-o-check') : false)
-                    ->modalCancelActionLabel(fn () => $user->can('writePurchaseObservation') ? 'Cancelar' : 'Cerrar')
-                    ->action(function (PurchaseItem $record, array $data) use ($user) {
-                        abort_unless($user->can('writePurchaseObservation'), 403);
-                        PurchaseItems::saveObservation($record, $data['manager_notes'] ?? null);
-                    })
-                    ->successNotificationTitle('Observación guardada')
-                    ->visible(fn (PurchaseItem $record) => $user->can('writePurchaseObservation') || filled($record->manager_notes)),
-
                 Tables\Actions\Action::make('edit')
                     ->label('')
                     ->tooltip('Editar ítem')

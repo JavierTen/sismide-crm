@@ -30,7 +30,7 @@
                             <th style="{{ $head }}text-align:right;">Transporte</th>
                             <th style="{{ $head }}text-align:right;">Presupuesto por ítem</th>
                             <th style="{{ $head }}">Estado</th>
-                            <th style="{{ $head }}">Observación del gestor</th>
+                            <th style="{{ $head }}">Última observación del gestor</th>
                         </tr>
                     </thead>
                     <tbody>

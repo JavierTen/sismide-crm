@@ -13,12 +13,11 @@
     @if ($this->tab === 'summary')
         @include('filament.pages.purchases.summary', ['s' => $this->programSummary()])
     @else
-        @include('filament.pages.purchases.entrepreneur-select', ['options' => $this->entrepreneurOptions()])
-
-        @include('filament.pages.purchases.entrepreneur-card', ['summary' => $this->entrepreneurSummary()])
-
+        {{-- Listado de emprendedores, o la tarjeta y el control del escogido (para cambiar se vuelve al listado). --}}
         @if ($this->entrepreneurId)
-            {{ $this->table }}
+            @include('filament.pages.purchases.entrepreneur-card', ['summary' => $this->entrepreneurSummary()])
         @endif
+
+        {{ $this->table }}
     @endif
 </x-filament-panels::page>

@@ -160,53 +160,38 @@ class PurchaseForms
     }
 
     /**
-     * Observación del gestor: el ítem, el gestor, la observación actual y las
-     * anteriores (del historial), y el campo para escribir.
+     * Observaciones del gestor: el ítem, el gestor, el hilo de observaciones (de
+     * la más reciente a la más antigua) y el campo para agregar una nueva.
      *
      * @return array<int, Forms\Components\Component>
      */
     public static function observation(PurchaseItem $item, bool $canWrite): array
     {
-        $item->loadMissing(['entrepreneur.manager', 'entrepreneur.city', 'managerNotesBy', 'status', 'unit']);
+        $item->loadMissing(['entrepreneur.manager', 'entrepreneur.city', 'status', 'unit']);
 
         return [
             Forms\Components\Placeholder::make('context')
                 ->hiddenLabel()
                 ->content(view('filament.pages.purchases.observation-header', [
-                    'item'     => $item,
-                    'previous' => static::previousObservations($item),
+                    'item'         => $item,
+                    'observations' => $item->observations()->with('user')->get(),
                 ])),
-            Forms\Components\Textarea::make('manager_notes')
-                ->label($item->manager_notes ? 'Actualizar observación' : 'Escribe la observación')
+            Forms\Components\Textarea::make('body')
+                ->label('Nueva observación')
                 ->placeholder('Ej: Revisar que la referencia coincida con la cotización aprobada.')
-                ->rows(4)
+                ->rows(3)
                 ->maxLength(2000)
                 ->autosize()
+                ->required()
+                ->validationMessages(['required' => 'Escribe la observación antes de agregarla.'])
                 ->visible($canWrite)
-                ->helperText('Queda firmada con tu nombre y la fecha, y se ve en el Control General. Si la dejas vacía, se borra.'),
+                ->helperText('Se agrega al hilo con tu nombre y la fecha; las anteriores no cambian. La última se ve en el Control General.'),
+            // Tiene el permiso pero no es el gestor de este emprendedor: se le dice por qué no puede escribir.
+            Forms\Components\Placeholder::make('only_manager')
+                ->hiddenLabel()
+                ->content('Solo ' . ($item->entrepreneur?->manager?->name ?? 'el gestor del emprendedor') . ', gestor de este emprendedor, puede agregar observaciones.')
+                ->visible(! $canWrite && (bool) auth()->user()?->canAny(['writePurchaseObservation', 'writeAnyPurchaseObservation'])),
         ];
-    }
-
-    /**
-     * Observaciones que se reemplazaron, tomadas del historial del ítem (la más
-     * reciente es la actual y no se repite).
-     *
-     * @return \Illuminate\Support\Collection<int, array{text: string, user: string, date: string}>
-     */
-    private static function previousObservations(PurchaseItem $item): \Illuminate\Support\Collection
-    {
-        return $item->histories()
-            ->with('user')
-            ->where('description', 'like', 'Observación del gestor (%')
-            ->get()
-            ->skip($item->manager_notes ? 1 : 0)
-            ->map(fn ($h) => [
-                'text' => \Illuminate\Support\Str::after($h->description, '): '),
-                'user' => $h->user?->name ?? 'Sistema',
-                'date' => $h->created_at?->format('d/m/Y h:i a') ?? '',
-            ])
-            ->reject(fn (array $o) => $o['text'] === 'borrada')
-            ->values();
     }
 
     // ── Control General: seguimiento del ítem ──────────────────────────────
@@ -280,10 +265,10 @@ class PurchaseForms
                     Forms\Components\Textarea::make('supply_notes')->label('Observ. área de abastecimiento')->rows(2),
                     Forms\Components\Textarea::make('purchasing_notes')->label('Observ. del técnico de compras')->rows(2),
                     Forms\Components\Placeholder::make('manager_notes')
-                        ->label('Observación del gestor')
+                        ->label('Última observación del gestor')
                         ->content($item->manager_notes
                             ? $item->manager_notes . ' — ' . ($item->managerNotesBy?->name ?? '—') . ' · ' . $item->manager_notes_at?->format('d/m/Y')
-                            : 'Sin observación. Se registra desde la Matriz de adquisición.'),
+                            : 'Sin observaciones. Se agregan desde la Matriz de adquisición.'),
                     Forms\Components\Placeholder::make('rules')
                         ->hiddenLabel()
                         ->columnSpanFull()
@@ -345,9 +330,32 @@ class PurchaseForms
                         ->required()
                         ->selectablePlaceholder(false),
                     Forms\Components\Textarea::make('request')->label('Petición')->rows(3)->columnSpanFull(),
-                    Forms\Components\Textarea::make('solution')->label('Solución')->rows(3)->columnSpanFull(),
-                    Forms\Components\Textarea::make('communications')->label('Comunicaciones / Comentarios / Observaciones')->rows(3)->columnSpan(['default' => 3, 'lg' => 2]),
+                    Forms\Components\Textarea::make('solution')->label('Solución')->rows(3)->columnSpan(['default' => 3, 'lg' => 2]),
                     Forms\Components\Textarea::make('budget_note')->label('Nota del presupuesto')->rows(3),
+                ]),
+
+            // Historial: cada comunicación se agrega con autor y fecha; las anteriores no cambian.
+            Forms\Components\Section::make('Comunicaciones / Comentarios / Observaciones')
+                ->description('Cada comunicación queda en el historial del caso con quién la escribió y cuándo; no se edita ni se borra.')
+                ->schema([
+                    Forms\Components\Placeholder::make('communications_thread')
+                        ->hiddenLabel()
+                        ->content(fn () => view('filament.pages.purchases.thread', [
+                            'entries'  => $case->communications()->with('user')->get(),
+                            'title'    => 'Historial',
+                            'singular' => 'comunicación',
+                            'plural'   => 'comunicaciones',
+                            'empty'    => 'Aún no hay comunicaciones en este caso.',
+                        ]))
+                        ->visible($case !== null),
+                    Forms\Components\Textarea::make('new_communication')
+                        ->label($case ? 'Nueva comunicación' : 'Primera comunicación')
+                        ->placeholder('Ej: Llamada con el proveedor: confirma el despacho para la primera semana de diciembre.')
+                        ->rows(3)
+                        ->autosize()
+                        ->maxLength(2000)
+                        ->dehydrateStateUsing(fn (?string $state) => trim((string) $state) ?: null)
+                        ->helperText('Opcional. Se agrega al historial con tu nombre y la fecha al guardar el caso.'),
                 ]),
 
             Forms\Components\Section::make('Datos del ítem')

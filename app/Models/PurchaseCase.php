@@ -6,6 +6,7 @@ use App\Traits\LogsModelActivity;
 use App\Traits\TracksUpdatedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -25,7 +26,7 @@ class PurchaseCase extends Model
     ];
 
     protected $fillable = [
-        'number', 'purchase_item_id', 'buyer_id', 'request', 'solution', 'communications',
+        'number', 'purchase_item_id', 'buyer_id', 'request', 'solution',
         'budget_note', 'opened_at', 'closed_at', 'status', 'updated_by_id',
     ];
 
@@ -52,6 +53,12 @@ class PurchaseCase extends Model
     public function buyer(): BelongsTo
     {
         return $this->belongsTo(EntityContact::class, 'buyer_id')->withTrashed();
+    }
+
+    /** Comunicaciones / comentarios / observaciones, de la más reciente a la más antigua. */
+    public function communications(): HasMany
+    {
+        return $this->hasMany(PurchaseCaseCommunication::class)->latest('created_at')->latest('id');
     }
 
     public function getStatusLabelAttribute(): string

@@ -230,6 +230,12 @@ class Entrepreneur extends Authenticatable implements FilamentUser, HasName
         return $this->hasOne(BusinessPlan::class);
     }
 
+    /** Ítems del Módulo de Compras. */
+    public function purchaseItems(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(\App\Models\PurchaseItem::class);
+    }
+
     public function businessCanvas(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(\App\Models\BusinessCanvas::class);

@@ -24,6 +24,7 @@ class EntityContact extends Model
         'contact_type',
         'decision_level',
         'is_primary_contact',
+        'is_buyer',
         'status',
         'notes',
         'manager_id',
@@ -32,6 +33,7 @@ class EntityContact extends Model
 
     protected $casts = [
         'is_primary_contact' => 'boolean',
+        'is_buyer'           => 'boolean',
         'created_at'         => 'datetime',
         'updated_at'         => 'datetime',
         'deleted_at'         => 'datetime',
@@ -40,6 +42,23 @@ class EntityContact extends Model
     public function entity(): BelongsTo
     {
         return $this->belongsTo(Actor::class, 'entity_id');
+    }
+
+    /**
+     * Compradores / auxiliares de abastecimiento para las listas del Módulo de
+     * Compras: "Nombre — Entidad". Incluye el ya guardado aunque se haya desmarcado.
+     *
+     * @return array<int, string>
+     */
+    public static function buyerOptions(?int $keep = null): array
+    {
+        return static::query()
+            ->with(['entity' => fn ($q) => $q->withoutGlobalScopes()])
+            ->where(fn ($q) => $q->where('is_buyer', true)->when($keep, fn ($q) => $q->orWhere('id', $keep)))
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(fn (self $c) => [$c->id => $c->name . ($c->entity ? " — {$c->entity->name}" : '')])
+            ->all();
     }
 
     public function manager(): BelongsTo

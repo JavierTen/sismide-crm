@@ -95,6 +95,9 @@ class DashboardPanelProvider extends PanelProvider
                     ->label('Reportes')
                     ->collapsible(),
                 NavigationGroup::make()
+                    ->label('Módulo de Compras')
+                    ->collapsible(),
+                NavigationGroup::make()
                     ->label('Gestión Tipos')
                     ->collapsible(),
                 NavigationGroup::make()

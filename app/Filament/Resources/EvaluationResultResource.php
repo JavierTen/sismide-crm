@@ -7,6 +7,8 @@ use App\Models\BusinessPlan;
 use App\Models\BusinessPlanEvaluation;
 use App\Models\BusinessPlanEvaluationQuestion;
 use App\Exports\EvaluationResultsExport;
+use App\Support\Purchases\Money;
+use App\Support\Purchases\PurchaseEntrepreneurs;
 use App\Support\YearContext;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Facades\Excel;
@@ -161,6 +163,20 @@ class EvaluationResultResource extends Resource
                     ->weight('bold')
                     ->alignCenter()
                     ->size(Tables\Columns\TextColumn\TextColumnSize::Large),
+
+                // Habilitado para el Módulo de Compras
+                Tables\Columns\IconColumn::make('purchase_enabled_at')
+                    ->label('Compras')
+                    ->state(fn (BusinessPlan $record): bool => $record->purchase_enabled_at !== null)
+                    ->boolean()
+                    ->trueIcon('heroicon-o-shopping-cart')
+                    ->falseIcon('heroicon-o-minus')
+                    ->trueColor('success')
+                    ->falseColor('gray')
+                    ->tooltip(fn (BusinessPlan $record): ?string => $record->purchase_enabled_at
+                        ? 'Habilitado para compras el ' . $record->purchase_enabled_at->format('d/m/Y') . ' por ' . ($record->purchaseEnabledBy?->name ?? '—')
+                        : null)
+                    ->alignCenter(),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('score_order')
@@ -186,6 +202,16 @@ class EvaluationResultResource extends Resource
                         ? $query->whereHas('entrepreneur', fn (Builder $q) => $q->where('city_id', $data['value']))
                         : $query)
                     ->searchable(),
+
+                Tables\Filters\TernaryFilter::make('purchase_enabled')
+                    ->label('Habilitados para compras')
+                    ->placeholder('Todos')
+                    ->trueLabel('Habilitados')
+                    ->falseLabel('No habilitados')
+                    ->queries(
+                        true: fn (Builder $query) => $query->whereNotNull('business_plans.purchase_enabled_at'),
+                        false: fn (Builder $query) => $query->whereNull('business_plans.purchase_enabled_at'),
+                    ),
 
                 Tables\Filters\Filter::make('fully_evaluated')
                     ->label('Completamente evaluados')
@@ -225,6 +251,68 @@ class EvaluationResultResource extends Resource
                     }),
             ])
             ->actions([
+                // Quienes pasan entran al Módulo de Compras.
+                Tables\Actions\Action::make('enable_purchases')
+                    ->label('')
+                    ->icon('heroicon-o-shopping-cart')
+                    ->tooltip('Habilitar para compras')
+                    ->color('success')
+                    ->requiresConfirmation()
+                    ->modalHeading('Habilitar para compras')
+                    // El presupuesto sale del tipo de emprendimiento: sin tipo no se habilita.
+                    ->modalDescription(function (BusinessPlan $record) {
+                        $entrepreneur = $record->entrepreneur;
+                        $name         = $entrepreneur?->full_name ?? 'Este emprendedor';
+
+                        if (! $entrepreneur || ! PurchaseEntrepreneurs::type($entrepreneur)) {
+                            return "No se puede habilitar: {$name} no tiene tipo de emprendimiento (individual o asociativo) en la caracterización.";
+                        }
+
+                        $budget = PurchaseEntrepreneurs::budget($entrepreneur);
+                        $type   = mb_strtolower(PurchaseEntrepreneurs::profile($entrepreneur)['type']);
+
+                        return "{$name} aparecerá en el Módulo de Compras. Por ser {$type}, su presupuesto autorizado es "
+                            . ($budget > 0 ? Money::format($budget) : '$0 (falta configurarlo en Gestión Tipos → Presupuestos de compras)') . '.';
+                    })
+                    ->modalSubmitAction(fn ($action, BusinessPlan $record) => $record->entrepreneur && PurchaseEntrepreneurs::type($record->entrepreneur)
+                        ? $action->label('Habilitar')
+                        : false)
+                    ->visible(fn (BusinessPlan $record) => $record->purchase_enabled_at === null && auth()->user()->can('enablePurchases'))
+                    ->action(function (BusinessPlan $record) {
+                        abort_unless($record->entrepreneur && PurchaseEntrepreneurs::type($record->entrepreneur), 422);
+                        $record->update(['purchase_enabled_at' => now(), 'purchase_enabled_by_id' => auth()->id()]);
+                        Notification::make()->success()->title('Habilitado para compras')->send();
+                    }),
+
+                Tables\Actions\Action::make('disable_purchases')
+                    ->label('')
+                    ->icon('heroicon-o-no-symbol')
+                    ->tooltip('Deshabilitar para compras')
+                    ->color('gray')
+                    ->requiresConfirmation()
+                    ->modalHeading('Deshabilitar para compras')
+                    ->modalDescription(function (BusinessPlan $record) {
+                        $items = \App\Models\PurchaseItem::where('entrepreneur_id', $record->entrepreneur_id)->count();
+
+                        return $items > 0
+                            ? "No se puede deshabilitar: tiene {$items} ítem(s) en el Módulo de Compras."
+                            : 'Dejará de aparecer en el Módulo de Compras.';
+                    })
+                    ->modalSubmitAction(fn ($action, BusinessPlan $record) => \App\Models\PurchaseItem::where('entrepreneur_id', $record->entrepreneur_id)->exists() ? false : $action->label('Deshabilitar'))
+                    ->visible(fn (BusinessPlan $record) => $record->purchase_enabled_at !== null && auth()->user()->can('enablePurchases'))
+                    ->action(function (BusinessPlan $record) {
+                        $items = \App\Models\PurchaseItem::where('entrepreneur_id', $record->entrepreneur_id)->count();
+
+                        if ($items > 0) {
+                            Notification::make()->danger()->title("Tiene {$items} ítem(s) en el Módulo de Compras")->send();
+
+                            return;
+                        }
+
+                        $record->update(['purchase_enabled_at' => null, 'purchase_enabled_by_id' => null]);
+                        Notification::make()->success()->title('Deshabilitado para compras')->send();
+                    }),
+
                 Tables\Actions\Action::make('export_excel')
                     ->label('')
                     ->icon('heroicon-o-document-arrow-down')

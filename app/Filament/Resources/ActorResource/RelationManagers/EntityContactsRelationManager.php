@@ -88,6 +88,14 @@ class EntityContactsRelationManager extends RelationManager
                             ->inline(false)
                             ->onColor('success')
                             ->offColor('gray'),
+
+                        Forms\Components\Toggle::make('is_buyer')
+                            ->label('Comprador / auxiliar de abastecimiento')
+                            ->helperText('Aparece en las listas de compradores del Módulo de Compras')
+                            ->default(false)
+                            ->inline(false)
+                            ->onColor('success')
+                            ->offColor('gray'),
                     ])
                     ->columns(2),
 
@@ -143,6 +151,13 @@ class EntityContactsRelationManager extends RelationManager
                         default         => 'gray',
                     })
                     ->default('—'),
+
+                Tables\Columns\TextColumn::make('is_buyer')
+                    ->label('Compras')
+                    ->state(fn (EntityContact $record) => $record->is_buyer ? 'Comprador' : null)
+                    ->badge()
+                    ->color('success')
+                    ->placeholder('—'),
 
                 Tables\Columns\TextColumn::make('decision_level')
                     ->label('Nivel')

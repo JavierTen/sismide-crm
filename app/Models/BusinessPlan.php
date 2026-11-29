@@ -46,6 +46,8 @@ class BusinessPlan extends Model
         'business_model_path',
         'logo_path',
         'is_prioritized',
+        'purchase_enabled_at',
+        'purchase_enabled_by_id',
         'updated_by_id',
     ];
 
@@ -53,6 +55,7 @@ class BusinessPlan extends Model
         'creation_date' => 'date',
         'is_capitalized' => 'boolean',
         'is_prioritized' => 'boolean',
+        'purchase_enabled_at' => 'datetime',
         'capitalization_year' => 'integer',
         'monthly_sales_cop' => 'decimal:2',
         'monthly_sales_units' => 'integer',
@@ -121,6 +124,12 @@ class BusinessPlan extends Model
     public function entrepreneur(): BelongsTo
     {
         return $this->belongsTo(Entrepreneur::class)->withTrashed();
+    }
+
+    /** Quién lo habilitó para el Módulo de Compras. */
+    public function purchaseEnabledBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'purchase_enabled_by_id')->withTrashed();
     }
 
     /**

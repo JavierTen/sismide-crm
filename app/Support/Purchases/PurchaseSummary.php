@@ -26,8 +26,8 @@ class PurchaseSummary
     {
         $authorized = (float) $authorized;
 
-        // Presupuesto en ítems: sin los que están en NO SE COMPRA.
-        $inItems = $items->reject(fn (PurchaseItem $i) => $i->hasStatus(PurchaseCatalog::STATUS_NOT_PURCHASED))->sum(fn (PurchaseItem $i) => $i->budget);
+        // Presupuesto en ítems: sin los que no se van a comprar (NO SE COMPRA, PRESUPUESTO EXCEDIDO).
+        $inItems = $items->reject(fn (PurchaseItem $i) => $i->hasStatus(...PurchaseCatalog::NOT_BOUGHT_STATUSES))->sum(fn (PurchaseItem $i) => $i->budget);
         $total   = (float) $items->sum(fn (PurchaseItem $i) => (float) $i->po_amount);
 
         // RN-16: cerrado si se acaba el presupuesto o todos los ítems están terminados.

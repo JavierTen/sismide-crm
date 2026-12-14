@@ -33,9 +33,13 @@ class PurchaseCatalog extends Model
     public const STATUS_PURCHASED       = 'purchased';
     public const STATUS_NOT_PURCHASED   = 'not_purchased';
     public const STATUS_BUDGET_COMPLETE = 'budget_complete';
+    public const STATUS_BUDGET_EXCEEDED = 'budget_exceeded';
+
+    /** Estados de un ítem que no se va a comprar: no cuenta en el presupuesto en ítems. */
+    public const NOT_BOUGHT_STATUSES = [self::STATUS_NOT_PURCHASED, self::STATUS_BUDGET_EXCEEDED];
 
     /** Estados con los que un ítem se considera terminado (RN-16). */
-    public const FINISHED_STATUSES = [self::STATUS_PURCHASED, self::STATUS_NOT_PURCHASED, self::STATUS_BUDGET_COMPLETE];
+    public const FINISHED_STATUSES = [self::STATUS_PURCHASED, self::STATUS_NOT_PURCHASED, self::STATUS_BUDGET_COMPLETE, self::STATUS_BUDGET_EXCEEDED];
 
     /** Unidad de medida "Otro": se escribe cuál es. */
     public const UNIT_OTHER = 'other';

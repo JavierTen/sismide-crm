@@ -17,6 +17,7 @@ class PurchaseBadges
             'quote_approved', 'pending_solped', 'pending_po' => 'info',
             PurchaseCatalog::STATUS_PURCHASED           => 'primary',
             PurchaseCatalog::STATUS_BUDGET_COMPLETE     => 'success',
+            PurchaseCatalog::STATUS_BUDGET_EXCEEDED     => 'danger',
             default                                     => 'gray',
         };
     }

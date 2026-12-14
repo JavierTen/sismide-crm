@@ -144,10 +144,10 @@ class PurchaseForms
         $others = $e->purchaseItems()->with('status')
             ->when($record, fn ($q) => $q->whereKeyNot($record->id))
             ->get()
-            ->reject(fn (PurchaseItem $i) => $i->hasStatus(PurchaseCatalog::STATUS_NOT_PURCHASED))
+            ->reject(fn (PurchaseItem $i) => $i->hasStatus(...PurchaseCatalog::NOT_BOUGHT_STATUSES))
             ->sum(fn (PurchaseItem $i) => $i->budget);
 
-        $counts = ! $record?->hasStatus(PurchaseCatalog::STATUS_NOT_PURCHASED);
+        $counts = ! $record?->hasStatus(...PurchaseCatalog::NOT_BOUGHT_STATUSES);
         $total  = $others + ($counts ? PurchaseItem::budgetOf((int) $get('quantity'), static::number($get('unit_price')), static::number($get('transport_cost'))) : 0);
 
         if ($total > $authorized) {

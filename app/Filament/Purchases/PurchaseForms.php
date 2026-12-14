@@ -217,14 +217,10 @@ class PurchaseForms
                     Forms\Components\Placeholder::make('manager')
                         ->label('Gestor del emprendedor')
                         ->content($item->entrepreneur?->manager?->name ?? 'Sin gestor'),
+                    // La SOLPED se puede repetir: una misma SOLPED puede cubrir varios ítems.
                     Forms\Components\TextInput::make('solped')
                         ->label('# SOLPED')
-                        ->maxLength(60)
-                        ->rule(fn () => function (string $attribute, $value, Closure $fail) use ($item) {
-                            if (filled($value) && PurchaseItems::solpedTaken(trim($value), $item->id)) {
-                                $fail('Esta SOLPED ya está en otro ítem. No se puede repetir.');
-                            }
-                        }),
+                        ->maxLength(60),
                     Forms\Components\TextInput::make('po_number')
                         ->label('# Orden de compra')
                         ->maxLength(60)
@@ -272,7 +268,7 @@ class PurchaseForms
                     Forms\Components\Placeholder::make('rules')
                         ->hiddenLabel()
                         ->columnSpanFull()
-                        ->content('La SOLPED no se puede repetir. Una O.C puede cubrir varios ítems, incluso de varios emprendedores, pero de un solo proveedor.'),
+                        ->content('Una SOLPED y una O.C pueden cubrir varios ítems, incluso de varios emprendedores. Una O.C es de un solo proveedor.'),
                 ]),
         ];
     }
@@ -289,15 +285,11 @@ class PurchaseForms
             Forms\Components\Section::make('Datos del caso')
                 ->columns(3)
                 ->schema([
+                    // El N° de caso se puede repetir (por ejemplo, un mismo caso sobre varios ítems).
                     Forms\Components\TextInput::make('number')
                         ->label('N° de caso')
                         ->required()
-                        ->maxLength(40)
-                        ->rule(fn () => function (string $attribute, $value, Closure $fail) use ($case) {
-                            if (filled($value) && PurchaseItems::caseNumberTaken($value, $case?->id)) {
-                                $fail("El caso N° {$value} ya existe.");
-                            }
-                        }),
+                        ->maxLength(40),
                     Forms\Components\Placeholder::make('entrepreneur')
                         ->label('Nombre del emprendedor')
                         ->content(fn (Get $get) => $current($get)?->entrepreneur?->full_name ?? '—'),

@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * Caso: validación opcional del equipo sobre un ítem. El N° se escribe a mano
- * y no puede repetirse (RN-11). El emprendedor se toma del ítem.
+ * y se puede repetir (decisión del 2026-12-14). El emprendedor se toma del ítem.
  */
 class PurchaseCase extends Model
 {

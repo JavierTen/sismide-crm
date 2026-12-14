@@ -165,11 +165,7 @@ class PurchaseItems
             $previousOrderId = $item->purchase_order_id;
             $supplierId      = filled($data['supplier_id'] ?? null) ? (int) $data['supplier_id'] : null;
             $number          = trim((string) ($data['po_number'] ?? '')) ?: null;
-            $solped          = trim((string) ($data['solped'] ?? '')) ?: null;
-
-            if ($solped && static::solpedTaken($solped, $item->id)) {
-                throw ValidationException::withMessages(['solped' => "La SOLPED {$solped} ya está en otro ítem."]);
-            }
+            $solped          = trim((string) ($data['solped'] ?? '')) ?: null; // se puede repetir en varios ítems
 
             $orderId = null;
 
@@ -215,11 +211,6 @@ class PurchaseItems
                 PurchaseOrder::whereKey($previousOrderId)->delete();
             }
         });
-    }
-
-    public static function solpedTaken(string $solped, ?int $ignoreItemId = null): bool
-    {
-        return PurchaseItem::where('solped', $solped)->when($ignoreItemId, fn ($q) => $q->whereKeyNot($ignoreItemId))->exists();
     }
 
     /**
@@ -313,11 +304,6 @@ class PurchaseItems
             static::log($case->item, "Caso N° {$case->number} eliminado", $case->number);
             $case->delete();
         });
-    }
-
-    public static function caseNumberTaken(string $number, ?int $ignoreCaseId = null): bool
-    {
-        return PurchaseCase::where('number', trim($number))->when($ignoreCaseId, fn ($q) => $q->whereKeyNot($ignoreCaseId))->exists();
     }
 
     // ── Historial ──────────────────────────────────────────────────────────
